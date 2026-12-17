@@ -1,6 +1,4 @@
-"""
-Module 05: Khám phá & Trực quan hóa Dữ liệu (EDA) - Xuất 8 biểu đồ chuẩn 300 DPI.
-"""
+# 05_eda_visualization.py - Vẽ và xuất 8 biểu đồ phân tích khám phá dữ liệu (EDA).
 
 import os
 import sys
@@ -16,20 +14,21 @@ plt.rcParams['axes.unicode_minus'] = False
 sns.set_theme(style="whitegrid", font_scale=1.05, palette="deep")
 
 
+# Căn lề, lưu figure ra thư mục reports/figures với độ phân giải 300 DPI rồi đóng để giải phóng bộ nhớ.
 def save_fig(fig, name):
     path = f'reports/figures/{name}'
     fig.tight_layout()
     fig.savefig(path, dpi=300, bbox_inches='tight')
     plt.close(fig)
-    print(f"[+] {path}")
+    print(f"  Đã lưu: {path}")
 
 
+# Đọc tập dữ liệu đã gắn đặc trưng không gian và lần lượt vẽ 8 biểu đồ phân phối, tương quan, mật độ và POI.
 def generate_eda_visualizations():
     df = pd.read_csv('data/processed/03_spatial_featured_real_estate.csv', low_memory=False)
     os.makedirs('reports/figures', exist_ok=True)
-    print(f"[*] Bắt đầu xuất 8 biểu đồ EDA ({len(df):,} mẫu)...")
+    print(f"Bắt đầu xuất 8 biểu đồ EDA ({len(df):,} mẫu)...")
 
-    # 1. Phân phối giá bán & biến đổi log(1 + Giá)
     fig, axes = plt.subplots(1, 2, figsize=(15, 5.5))
     sns.histplot(df[df['price_billion'] <= 35]['price_billion'], kde=True, ax=axes[0], color='#1f77b4', bins=35)
     axes[0].axvline(df['price_billion'].median(), color='#e74c3c', ls='--', lw=2, label=f"Trung vị: {df['price_billion'].median():.2f} Tỷ")
@@ -41,7 +40,6 @@ def generate_eda_visualizations():
     axes[1].set(title='Phân phối Chuẩn Hóa log(1 + Giá)', xlabel='log(1 + Giá Tỷ VNĐ)', ylabel='Số Lượng Tin Đăng')
     save_fig(fig, '01_price_distribution.png')
 
-    # 2. Tương quan Diện tích vs Tổng giá theo Loại hình
     fig, ax = plt.subplots(figsize=(14, 7.5))
     sub = df[(df['area'].between(15, 300)) & (df['price_billion'] <= 40)]
     sns.scatterplot(data=sub, x='area', y='price_billion', hue='property_type', alpha=0.6, s=45, ax=ax)
@@ -50,7 +48,6 @@ def generate_eda_visualizations():
     ax.legend(title='Loại Hình BĐS', bbox_to_anchor=(1.02, 1), loc='upper left')
     save_fig(fig, '02_area_vs_price_scatter.png')
 
-    # 3. Boxplot Giá theo Quận/Huyện (sắp theo trung vị)
     fig, ax = plt.subplots(figsize=(15, 10))
     meds = df.groupby('district')['price_billion'].median().sort_values(ascending=False)
     sns.boxplot(
@@ -62,7 +59,6 @@ def generate_eda_visualizations():
     ax.set(title='Phân Bố Giá BĐS Theo Quận / Huyện TP.HCM', xlabel='Tổng Giá Bán (Tỷ VNĐ)', ylabel='Quận / Huyện')
     save_fig(fig, '03_district_price_boxplot.png')
 
-    # 4. Cơ cấu Loại hình BĐS & Pháp lý
     fig, axes = plt.subplots(1, 2, figsize=(15, 5.5))
     for ax, col, title, color in [
         (axes[0], 'property_type', 'Cơ Cấu Theo Loại Hình BĐS', '#3498db'),
@@ -77,7 +73,6 @@ def generate_eda_visualizations():
         ax.set_xlim(0, cnt.max() * 1.28)
     save_fig(fig, '04_property_type_distribution.png')
 
-    # 5. Ma trận Tương quan (Heatmap)
     fig, ax = plt.subplots(figsize=(12, 9))
     num_cols = ['price_billion', 'area', 'rooms', 'toilets', 'floors', 'dist_cbd_km', 'dist_nearest_metro_km', 'dist_nearest_hospital_km', 'dist_nearest_university_km']
     labels = ['Tổng Giá (Tỷ)', 'Diện Tích (m²)', 'Phòng Ngủ', 'Số WC', 'Số Tầng', 'Cách CBD Q1', 'Cách Metro', 'Cách Bệnh Viện', 'Cách ĐH']
@@ -88,7 +83,6 @@ def generate_eda_visualizations():
     ax.set_title('Ma Trận Tương Quan Tuyến Tính Đa Biến (Pearson r)', fontweight='bold')
     save_fig(fig, '05_correlation_heatmap.png')
 
-    # 6. Mật độ không gian TP.HCM (Hexbin)
     fig, ax = plt.subplots(figsize=(12, 9))
     m_df = df[df['latitude'].between(10.60, 10.95) & df['longitude'].between(106.50, 106.90)]
     hb = ax.hexbin(m_df['longitude'], m_df['latitude'], gridsize=45, cmap='YlOrRd', mincnt=1, bins='log', edgecolors='gray', linewidths=0.2)
@@ -97,7 +91,6 @@ def generate_eda_visualizations():
     ax.set_aspect('equal', adjustable='box')
     save_fig(fig, '06_h3_grid_spatial_density.png')
 
-    # 7. Khoảng cách 4 nhóm POI chính vs Giá bán
     fig, axes = plt.subplots(2, 2, figsize=(15, 11))
     poi_df = df[df['price_billion'] <= 30]
     specs = [
@@ -112,7 +105,6 @@ def generate_eda_visualizations():
         ax.set(title=title, xlabel='Khoảng Cách (km)', ylabel='Giá Bán (Tỷ VNĐ)')
     save_fig(fig, '07_distance_to_poi_distribution.png')
 
-    # 8. Trung vị giá theo Số phòng ngủ & Số tầng
     fig, axes = plt.subplots(1, 2, figsize=(15, 5.5))
     for ax, col, hi, title, xlabel, color in [
         (axes[0], 'rooms', 8, 'Trung Vị Giá Theo Số Phòng Ngủ', 'Số Phòng Ngủ', '#3498db'),
@@ -126,7 +118,7 @@ def generate_eda_visualizations():
         ax.set_ylim(0, agg.max() * 1.18)
     save_fig(fig, '08_rooms_floors_price_bar.png')
 
-    print("[*] Hoàn tất 8 biểu đồ EDA.")
+    print("Hoàn tất xuất 8 biểu đồ EDA.")
 
 
 if __name__ == '__main__':

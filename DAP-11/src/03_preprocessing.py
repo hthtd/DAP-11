@@ -1,9 +1,4 @@
-"""
-Module 03: Tiền xử lý dữ liệu BĐS TP.HCM (CafeLand + Chợ Tốt)
-- Ưu tiên tọa độ HTML (html_latitude/html_longitude) cho CafeLand nếu đã enrich.
-- Lọc tọa độ TP.HCM, lọc ngoại lai giá/diện tích/đơn giá, bóc tách mặt tiền & hẻm xe hơi.
-- Chia Train (80%) / Test (20%) theo thời gian, sau đó mới điền thiếu bằng median của tập Train.
-"""
+# 03_preprocessing.py - Làm sạch, lọc trùng, lọc ngoại lai và chia tập Train/Test theo thời gian.
 
 import os
 import re
@@ -32,6 +27,7 @@ DISTRICT_FIX = {
 }
 
 
+# Phân loại BĐS về 6 nhóm chuẩn dựa trên category_id, tên danh mục và từ khóa trong tiêu đề/mô tả.
 def clean_property_type(row):
     cat_id = row.get('category_id')
     cat_name = str(row.get('category_name', '')).lower()
@@ -49,14 +45,15 @@ def clean_property_type(row):
     return 'Nhà ở riêng lẻ'
 
 
+# Chuẩn hóa tên phường/xã (bỏ tiền tố, ngoặc, khoảng trắng thừa) để đối chiếu tin trùng giữa hai sàn.
 def normalize_ward(name):
-    """Chuẩn hóa tên Phường/Xã để đối chiếu trùng lặp giữa CafeLand và Chợ Tốt."""
     s = str(name).lower().strip()
     s = re.sub(r'\([^)]*\)', '', s)
     s = re.sub(r'^(phường|xã|thị trấn|p\.|p\s+)\s*', '', s)
     return re.sub(r'\s+', ' ', s).strip()
 
 
+# Đọc dữ liệu thô CafeLand (ưu tiên tọa độ HTML nếu có) và Chợ Tốt, gắn nhãn nguồn rồi ghép chung.
 def load_raw_data(cafeland_only=False):
     cf = pd.read_csv('data/raw/01_raw_crawled_cafeland.csv', low_memory=False)
     cf['source'] = 'cafeland.vn'
@@ -81,25 +78,25 @@ def load_raw_data(cafeland_only=False):
     return pd.concat(frames, ignore_index=True, sort=False)
 
 
+# Chạy lọc trùng, giữ tọa độ GPS thực, lọc biên tọa độ/giá/diện tích, tách đặc trưng, chia Train/Test và điền thiếu bằng median Train.
 def preprocess_real_estate_data(cafeland_only=False):
     df = load_raw_data(cafeland_only=cafeland_only)
-    print(f"[*] Dữ liệu thô ban đầu: {len(df):,} dòng")
+    print(f"Dữ liệu thô ban đầu: {len(df):,} dòng.")
 
-    # 1. Khử trùng lặp theo list_id và lọc tọa độ TP.HCM
     n0 = len(df)
-    # Ưu tiên giữ bản ghi có tọa độ GPS thực khi khử trùng lặp
     coord_priority = {'chotot_api_gps': 0, 'cafeland_html_iframe': 1, 'cafeland_centroid_fallback': 2}
     df['_coord_rank'] = df['coord_source'].map(coord_priority).fillna(3)
     df = df.sort_values('_coord_rank', kind='stable').copy()
 
     df = df.drop_duplicates(subset=['list_id'], keep='first').copy()
     n_after_id = len(df)
+    df = df[df['coord_source'] != 'cafeland_centroid_fallback'].copy()
+    n_after_gps = len(df)
     df['latitude'] = pd.to_numeric(df['latitude'], errors='coerce')
     df['longitude'] = pd.to_numeric(df['longitude'], errors='coerce')
     df = df[df['latitude'].between(10.30, 11.20) & df['longitude'].between(106.30, 107.10)].copy()
     n_after_bbox = len(df)
 
-    # 2. Lọc ngoại lai theo giá (0.3-150 tỷ), diện tích (12-1500 m2), đơn giá (15-500 tr/m2)
     df['price_billion'] = pd.to_numeric(df['price'], errors='coerce') / 1e9
     df['area'] = pd.to_numeric(df['size'], errors='coerce')
     df = df[df['price_billion'].between(0.3, 150.0) & df['area'].between(12.0, 1500.0)].copy()
@@ -108,7 +105,6 @@ def preprocess_real_estate_data(cafeland_only=False):
     df = df[df['price_million_per_m2'].between(15.0, 500.0)].copy()
     n_after_unit = len(df)
 
-    # 3. Bóc tách đặc trưng văn bản & chuẩn hóa danh mục
     subj_text = df['subject'].fillna('').astype(str)
     body_text = df['body'].fillna('').astype(str)
     if 'url' in df.columns:
@@ -127,7 +123,6 @@ def preprocess_real_estate_data(cafeland_only=False):
     for col in ['rooms', 'toilets', 'floors']:
         df[col] = pd.to_numeric(df[col], errors='coerce')
 
-    # 4. Làm tròn số học & khử trùng lặp nội dung (đăng lại cùng sàn + trùng chéo 2 sàn)
     df['price_billion'] = df['price_billion'].round(3)
     df['area'] = df['area'].round(1)
     df['price_million_per_m2'] = df['price_million_per_m2'].round(2)
@@ -142,12 +137,11 @@ def preprocess_real_estate_data(cafeland_only=False):
     n_after_content = len(df)
     df = df.drop(columns=['_coord_rank', '_subj_norm', '_ward_norm'])
 
-    print(f"    [Loc] list_id: -{n0 - n_after_id} -> {n_after_id:,} | bbox: -{n_after_id - n_after_bbox} -> {n_after_bbox:,} | "
+    print(f"  Lọc list_id: -{n0 - n_after_id} -> {n_after_id:,} | gps thuc: -{n_after_id - n_after_gps} -> {n_after_gps:,} | bbox: -{n_after_gps - n_after_bbox} -> {n_after_bbox:,} | "
           f"gia/dt: -{n_after_bbox - n_after_pa} -> {n_after_pa:,} | don gia: -{n_after_pa - n_after_unit} -> {n_after_unit:,} | "
           f"trung tieu de: -{n_after_unit - n_after_repost} -> {n_after_repost:,} | "
           f"trung noi dung/cheo san: -{n_after_repost - n_after_content} -> {n_after_content:,}")
 
-    # 5. Chia Train (80%) / Test (20%) theo thời gian cho từng nguồn
     df['datetime'] = pd.to_datetime(df['list_time'], unit='ms', errors='coerce')
     df['datetime'] = df['datetime'].fillna(df['datetime'].median())
 
@@ -163,7 +157,6 @@ def preprocess_real_estate_data(cafeland_only=False):
     train_df = pd.concat(train_parts, ignore_index=True)
     test_df = pd.concat(test_parts, ignore_index=True)
 
-    # 6. Điền thiếu bằng median học CHỈ trên tập Train (chống Data Leakage)
     imputers = [
         ('rooms', 'property_type', 1, 15, 2.0),
         ('toilets', 'rooms', 1, 15, 2.0),
@@ -189,8 +182,8 @@ def preprocess_real_estate_data(cafeland_only=False):
     out_path = 'data/processed/02_cleaned_structured_real_estate.csv'
     out_df.to_csv(out_path, index=False, encoding='utf-8-sig')
 
-    print(f"[*] Tiền xử lý xong: {len(out_df):,} mẫu sạch (Train: {len(train_df):,} | Test: {len(test_df):,}) -> {out_path}")
-    print(f"    Nguồn: {out_df['source'].value_counts().to_dict()}")
+    print(f"Tiền xử lý hoàn tất: {len(out_df):,} mẫu (Train: {len(train_df):,} | Test: {len(test_df):,}) -> {out_path}")
+    print(f"  Nguồn: {out_df['source'].value_counts().to_dict()}")
     return out_df
 
 

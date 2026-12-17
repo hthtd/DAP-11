@@ -1,7 +1,4 @@
-"""
-Ứng dụng Web Dự Đoán & Phân Tích Giá Bất Động Sản TP.HCM (Streamlit)
-Đồ án cuối kỳ Lập Trình Phân Tích Dữ Liệu - Nhóm DAP-11
-"""
+# app.py - Ứng dụng web Streamlit dự đoán và phân tích giá BĐS TP.HCM.
 
 import os
 import json
@@ -17,7 +14,6 @@ st.set_page_config(
     layout="wide",
 )
 
-# Tọa độ trung tâm 22 đơn vị hành chính TP.HCM
 DISTRICT_CENTROIDS = {
     'Quận 1': (10.7769, 106.7009), 'Quận 3': (10.7844, 106.6845),
     'Quận 4': (10.7578, 106.7013), 'Quận 5': (10.7540, 106.6634),
@@ -49,6 +45,7 @@ LEGAL_OPTIONS = [
 ]
 
 
+# Nạp model, metrics, metadata, POI và dữ liệu thị trường; ghép tiêu đề/link gốc từ file thô và cache lại.
 @st.cache_resource
 def load_resources():
     model_a = joblib.load('models/model_a_baseline.pkl')
@@ -57,7 +54,6 @@ def load_resources():
     meta = json.load(open('models/feature_metadata.json', encoding='utf-8'))
     df = pd.read_csv('data/processed/03_spatial_featured_real_estate.csv', low_memory=False)
 
-    # Đọc tiêu đề và đường dẫn gốc của tin rao để gắn link gợi ý
     url_map = {}
     title_map = {}
     if os.path.exists('data/raw/01_raw_crawled_cafeland.csv'):
@@ -78,7 +74,6 @@ def load_resources():
                 title_map[lid] = str(r['subject'])
 
     df['title'] = df['list_id'].astype(str).map(title_map).fillna('Tin đăng BĐS')
-    # Chỉ gắn link mở trực tiếp cho các tin CafeLand đã xác thực còn hoạt động (tránh link 404 khi demo)
     is_live_cf = df['coord_source'] == 'cafeland_html_iframe'
     df['listing_url'] = np.where(is_live_cf, df['list_id'].astype(str).map(url_map).fillna(''), '')
 
@@ -90,6 +85,7 @@ def load_resources():
     return model_a, model_b, metrics, meta, pois, df
 
 
+# Tính khoảng cách Haversine (km) giữa hai tọa độ (lat, lon).
 def haversine(lat1, lon1, lat2, lon2):
     dlat = np.radians(lat2 - lat1)
     dlon = np.radians(lon2 - lon1)
@@ -97,6 +93,7 @@ def haversine(lat1, lon1, lat2, lon2):
     return float(6371.0 * 2 * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0))))
 
 
+# Duyệt danh sách POI và trả về điểm gần nhất cùng khoảng cách (km) cho từng nhóm tiện ích.
 def nearest_poi_distances(lat, lon, pois):
     nearest = {k: {'name': k, 'dist': 999.0} for k in ['CBD', 'Metro', 'Hospital', 'University', 'Shopping', 'Park', 'Airport']}
     nearest['CBD'] = {'name': 'CBD Quận 1 (Chợ Bến Thành)', 'dist': round(haversine(lat, lon, 10.7725, 106.6980), 2)}
@@ -109,6 +106,7 @@ def nearest_poi_distances(lat, lon, pois):
     return nearest
 
 
+# Chuẩn hóa kiểu Categorical theo metadata rồi chạy model_a, model_b và đổi ngược log1p sang tỷ VND.
 def predict_models(model_a, model_b, meta, row_dict):
     cats = meta.get('category_levels', {})
 
@@ -124,7 +122,6 @@ def predict_models(model_a, model_b, meta, row_dict):
     return pred_a, pred_b
 
 
-# ----------------- TẢI DỮ LIỆU & TIÊU ĐỀ -----------------
 model_a, model_b, metrics, meta, pois, df_market = load_resources()
 sp_cv = metrics.get('spatial_cv_model_b', {})
 
@@ -135,22 +132,19 @@ k1, k2, k3, k4 = st.columns(4)
 k1.metric("Dữ liệu sạch đa nguồn", f"{len(df_market):,} tin")
 k2.metric("Phạm vi hành chính", f"{df_market['district'].nunique()} Quận/Huyện")
 k3.metric("Lưới không gian Uber H3", f"{df_market['h3_index'].nunique()} ô (81 POI)")
-k4.metric("5-Fold Spatial CV (R²)", f"{sp_cv.get('r2_mean', 0.6924):.4f}")
+k4.metric("5-Fold Spatial CV (R²)", f"{sp_cv.get('r2_mean', 0.6843):.4f}")
 
 st.divider()
 
-# ----------------- 3 TAB CHÍNH -----------------
 tab1, tab2, tab3 = st.tabs([
     "1. Dự Đoán Giá BĐS",
     "2. Khám Phá Thị Trường & EDA",
     "3. So Sánh 4 Mô Hình & Dữ Liệu",
 ])
 
-# ================= TAB 1: DỰ ĐOÁN GIÁ =================
 with tab1:
     st.subheader("Chọn vị trí và nhập thông số bất động sản")
 
-    # Chọn Quận/Huyện -> tự lọc danh sách Phường/Xã thực tế thuộc Quận đó
     loc_c1, loc_c2 = st.columns(2)
     district = loc_c1.selectbox("Quận / Huyện", list(DISTRICT_CENTROIDS.keys()), index=16)
     dist_sub = df_market[df_market['district'] == district]
@@ -176,7 +170,6 @@ with tab1:
 
         st.form_submit_button("Tính Giá Dự Đoán & Gợi Ý Tin Đăng", type="primary", width="stretch")
 
-    # Xác định tọa độ (ưu tiên tọa độ trung vị thực tế của Phường/Xã đã chọn)
     if ward != "Toàn " + district:
         ward_sub = dist_sub[dist_sub['ward_name'] == ward]
         real_gps = ward_sub[ward_sub['coord_source'] != 'cafeland_centroid_fallback']
@@ -226,7 +219,6 @@ with tab1:
         else:
             st.info(f"Đánh giá giá rao: Tốt hơn thị trường {abs(diff_pct):.1f}% (thấp hơn dự đoán {pred_b - asking_price:.2f} Tỷ).")
 
-    # Gợi ý 5 tin rao thực tế gần vị trí & phù hợp nhất (ưu tiên tin CafeLand còn sống để bấm mở được ngay)
     st.markdown(f"**5 tin rao thực tế gần {loc_label} & phù hợp nhất ({prop_type}):**")
     live_same = ref_sub[ref_sub['listing_url'] != '']
     live_dist = dist_sub[dist_sub['listing_url'] != '']
@@ -267,7 +259,6 @@ with tab1:
         ])
         st.dataframe(poi_table, width="stretch", hide_index=True)
 
-# ================= TAB 2: KHÁM PHÁ THỊ TRƯỜNG & EDA =================
 with tab2:
     st.subheader("Thống kê nhanh theo khu vực")
     dist_opts = ["Toàn TP.HCM"] + sorted(df_market['district'].unique().tolist())
@@ -313,9 +304,10 @@ with tab2:
     if os.path.exists(eda_charts[chart_choice]):
         st.image(eda_charts[chart_choice], width="stretch")
 
-# ================= TAB 3: SO SÁNH 4 MÔ HÌNH & DỮ LIỆU =================
 with tab3:
-    st.subheader("Bảng so sánh 4 mô hình thuộc 3 họ thuật toán (Tập Test: 2.083 BĐS)")
+    n_test = int((~df_market['split_group'].str.startswith('Train')).sum())
+    n_h3_train = df_market[df_market['split_group'].str.startswith('Train')]['h3_index'].nunique()
+    st.subheader(f"Bảng so sánh 4 mô hình từ 3 thuật toán (Tập Test: {n_test:,} BĐS)")
     rows = []
     for label, key in [
         ("1. Ridge Regression (Tuyến tính Log-Log + VIF < 10)", "ridge_linear"),
@@ -336,7 +328,7 @@ with tab3:
 
     if sp_cv:
         st.info(
-            f"5-Fold Spatial CV (Model B - GroupKFold theo 732 ô H3): "
+            f"5-Fold Spatial CV (Model B - GroupKFold theo {n_h3_train} ô H3 trên tập Train): "
             f"MAE = {sp_cv['mae_mean']:.3f} ± {sp_cv['mae_std']:.3f} Tỷ | "
             f"RMSE = {sp_cv['rmse_mean']:.3f} ± {sp_cv['rmse_std']:.3f} Tỷ | "
             f"R² = {sp_cv['r2_mean']:.4f} ± {sp_cv['r2_std']:.4f}"
@@ -351,7 +343,7 @@ with tab3:
             st.image('reports/figures/10_shap_summary_plot.png', caption="Diễn giải đặc trưng bằng TreeSHAP", width="stretch")
 
     st.divider()
-    with st.expander("Tra cứu & lọc trực tiếp tập dữ liệu sạch (10.413 BĐS)"):
+    with st.expander(f"Tra cứu & lọc trực tiếp tập dữ liệu sạch ({len(df_market):,} BĐS)"):
         f1, f2 = st.columns(2)
         sel_dists = f1.multiselect("Lọc theo Quận/Huyện:", sorted(df_market['district'].unique()))
         sel_types = f2.multiselect("Lọc theo Loại hình:", sorted(df_market['property_type'].unique()))

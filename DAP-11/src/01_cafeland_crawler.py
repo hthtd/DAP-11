@@ -1,11 +1,4 @@
-"""
-Module 01_cafeland_crawler: Thu Thập Toàn Bộ Dữ Liệu Thô (Raw Crawled Data) Từ CafeLand (nhadat.cafeland.vn)
-Triết lý xử lý:
-- Thu thập TẤT CẢ các tin đăng thô xuất hiện trên các trang của CafeLand (không lọc trùng trong lúc cào).
-- Lưu giữ nguyên vẹn nội dung text mô tả, tiêu đề, chuỗi giá gốc, diện tích, vị trí và link gốc.
-- Cơ chế Robust Retry (thử lại 3 lần) và đa luồng ổn định đảm bảo tỷ lệ thành công 100% cho mọi trang.
-- Bước tiền xử lý (03_preprocessing.py) sẽ đảm nhiệm việc khử trùng lặp (Deduplication) và lọc ngoại lai (Outliers).
-"""
+# 01_cafeland_crawler.py - Thu thập dữ liệu tin rao thô và tọa độ chi tiết từ CafeLand.
 
 import os
 import sys
@@ -18,7 +11,6 @@ from datetime import datetime
 from bs4 import BeautifulSoup
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# Đảm bảo console UTF-8
 sys.stdout.reconfigure(encoding='utf-8')
 
 HEADERS = {
@@ -28,7 +20,6 @@ HEADERS = {
     'Referer': 'https://nhadat.cafeland.vn/'
 }
 
-# Tọa độ trọng tâm 22 Quận / Huyện / TP của TP.HCM
 DISTRICT_CENTER_COORDS = {
     'Quận 1': (10.7769, 106.7009),
     'Quận 3': (10.7844, 106.6845),
@@ -67,6 +58,7 @@ AREA_MAP = {
     'tây thạnh': 'Quận Tân Phú', 'phú thọ hòa': 'Quận Tân Phú', 'sơn kỳ': 'Quận Tân Phú', 'tân sơn nhì': 'Quận Tân Phú'
 }
 
+# Chuyển chuỗi giá (tỷ/triệu) sang số nguyên VND bằng regex; bỏ qua giá thỏa thuận/liên hệ.
 def parse_price(price_str):
     if not price_str:
         return None
@@ -82,6 +74,7 @@ def parse_price(price_str):
         val += float(tr_m.group(1).replace(',', '.')) * 1e6
     return int(val) if val > 0 else None
 
+# Trích xuất diện tích (m2) dưới dạng số thực từ chuỗi mô tả bằng regex.
 def parse_area(area_str):
     if not area_str:
         return None
@@ -93,19 +86,19 @@ def parse_area(area_str):
             return None
     return None
 
-# Tọa độ mặc định CafeLand chèn khi tin đăng không ghim bản đồ (cần loại trừ)
 CAFELAND_DEFAULT_PINS = [
     (10.876248, 106.660338),
     (10.822818, 106.679570),
 ]
 
 
+# Kiểm tra tọa độ có trùng với ghim bản đồ mặc định của CafeLand trong sai số 1e-4 hay không.
 def _is_default_pin(lat, lon):
     return any(abs(lat - dlat) < 1e-4 and abs(lon - dlon) < 1e-4 for dlat, dlon in CAFELAND_DEFAULT_PINS)
 
 
+# Tải trang chi tiết và dùng regex lấy tọa độ từ urlMapIframe, kiểm tra phạm vi TP.HCM và bỏ ghim mặc định.
 def fetch_exact_google_map_coords(url, timeout=8, session=None):
-    """Bóc tách tọa độ Google Maps thực tế từ khối urlMapIframe trong trang chi tiết CafeLand"""
     if not url or not isinstance(url, str) or not url.startswith('http'):
         return None, None
     client = session if session is not None else requests
@@ -117,7 +110,6 @@ def fetch_exact_google_map_coords(url, timeout=8, session=None):
                 if m:
                     lat = float(m.group(1))
                     lon = float(m.group(2))
-                    # Kiểm tra tọa độ nằm trong Bounding Box TP.HCM và không phải tọa độ mặc định
                     if 10.30 <= lat <= 11.20 and 106.30 <= lon <= 107.10 and not _is_default_pin(lat, lon):
                         return round(lat, 6), round(lon, 6)
                 return None, None
@@ -129,6 +121,7 @@ def fetch_exact_google_map_coords(url, timeout=8, session=None):
             time.sleep(0.3)
     return None, None
 
+# Xác định quận/huyện từ tiêu đề, mô tả và địa chỉ qua bảng từ khóa/regex, sau đó trả tọa độ tâm cộng nhiễu nhỏ.
 def detect_district_and_coords(title, preview, loc_str):
     combined_text = f"{title} {preview} {loc_str}".lower()
     matched_district = None
@@ -199,6 +192,7 @@ def detect_district_and_coords(title, preview, loc_str):
     
     return matched_district, lat, lon
 
+# Suy ra số phòng, WC, số tầng, pháp lý và loại BĐS từ tiêu đề và mô tả bằng regex và từ khóa.
 def extract_features_from_text(title, preview):
     text = f"{title} {preview}".lower()
     
@@ -255,8 +249,8 @@ def extract_features_from_text(title, preview):
         
     return rooms, toilets, floors, legal_code, cg_id, cg_name, house_type
 
+# Tải một trang danh sách CafeLand (thử lại khi lỗi), parse HTML từng tin và trả danh sách bản ghi.
 def fetch_page_all_items_robust(page_num, fetch_details=False, max_retries=3):
-    """Cào và bóc tách dữ liệu 1 trang CafeLand với cơ chế Retry tin cậy"""
     url = f"https://nhadat.cafeland.vn/nha-dat-ban-tai-tp-ho-chi-minh/page-{page_num}/"
     
     for attempt in range(max_retries):
@@ -358,15 +352,13 @@ def fetch_page_all_items_robust(page_num, fetch_details=False, max_retries=3):
             
     return []
 
+# Cào song song nhiều trang theo từng batch bằng ThreadPoolExecutor và lưu checkpoint liên tục ra CSV.
 def crawl_cafeland_raw_all(start_page=1, end_page=280, max_workers=6, batch_size=20):
-    """Cào toàn bộ dữ liệu thô CafeLand từ trang start_page đến end_page không lọc trùng"""
     os.makedirs('data/raw', exist_ok=True)
     out_csv = 'data/raw/01_raw_crawled_cafeland.csv'
     
-    print(f"KHỞI ĐỘNG CÀO TOÀN BỘ DỮ LIỆU THÔ (RAW) CAFELAND (nhadat.cafeland.vn)")
-    print(f"Phạm vi: Trang {start_page} đến {end_page} ({end_page - start_page + 1} trang)")
-    print(f"Đa luồng: {max_workers} workers | Batch: {batch_size} trang/đợt | Retry tự động")
-    print(f"Cơ chế: Thu thập TẤT CẢ các tin đăng thô (khử trùng xử lý ở bước tiền xử lý)")
+    print("Bắt đầu thu thập dữ liệu thô CafeLand (nhadat.cafeland.vn).")
+    print(f"Phạm vi: trang {start_page} đến {end_page} ({end_page - start_page + 1} trang), {max_workers} workers, batch {batch_size}.")
     
     start_time = time.time()
     all_raw_records = []
@@ -386,9 +378,8 @@ def crawl_cafeland_raw_all(start_page=1, end_page=280, max_workers=6, batch_size
                     
         elapsed = time.time() - start_time
         speed = len(all_raw_records) / max(elapsed, 0.1)
-        print(f"[*] Đã cào đến trang {batch_end:03d}/{end_page} | Tổng số tin thô: {len(all_raw_records):5d} tin | Tốc độ: {speed:.1f} tin/s")
+        print(f"Đã cào đến trang {batch_end:03d}/{end_page} | Tổng: {len(all_raw_records):5d} tin | Tốc độ: {speed:.1f} tin/s")
         
-        # Checkpoint định kỳ
         df_temp = pd.DataFrame(all_raw_records)
         df_temp.to_csv(out_csv, index=False, encoding='utf-8-sig')
         
@@ -397,17 +388,15 @@ def crawl_cafeland_raw_all(start_page=1, end_page=280, max_workers=6, batch_size
         df_final[col] = df_final[col].astype(str).str.replace('\r', ' ', regex=False).str.replace('\n', ' ', regex=False).str.strip()
         
     df_final.to_csv(out_csv, index=False, encoding='utf-8-sig')
-    print("\n")
-    print(f"THU THẬP HOÀN TẤT: {len(df_final)} BẢN GHI DỮ LIỆU THÔ CAFELAND")
-    print(f"Lưu tại: {out_csv} ({os.path.getsize(out_csv)/1024/1024:.2f} MB)")
-    print(f"Tổng thời gian: {time.time() - start_time:.1f} giây")
+    print(f"\nThu thập hoàn tất: {len(df_final)} bản ghi -> {out_csv} ({os.path.getsize(out_csv)/1024/1024:.2f} MB)")
+    print(f"Tổng thời gian: {time.time() - start_time:.1f} giây.")
     
     return df_final
 
+# Lấy bổ sung tọa độ thực từ HTML cho các URL chưa có GPS bằng session dùng lại, chạy theo batch rồi ghi đè CSV.
 def enrich_cafeland_dataset_coordinates(csv_path='data/raw/01_raw_crawled_cafeland.csv', max_workers=8, limit=None):
-    """Làm giàu và lưu tọa độ Google Maps thực tế từ urlMapIframe vào các cột html_latitude, html_longitude, coord_source"""
     if not os.path.exists(csv_path):
-        print(f"[!] Không tìm thấy file {csv_path}")
+        print(f"Không tìm thấy file {csv_path}.")
         return
 
     df = pd.read_csv(csv_path, low_memory=False)
@@ -418,10 +407,7 @@ def enrich_cafeland_dataset_coordinates(csv_path='data/raw/01_raw_crawled_cafela
     if 'coord_source' not in df.columns:
         df['coord_source'] = 'district_centroid_fallback'
 
-    print("=" * 70)
-    print(" BAT DAU CAP NHAT TOA DO GOOGLE MAPS THUC TE TU HTML CHO CAFELAND")
-    print(f"Tong so ban ghi trong file: {len(df)} | So workers: {max_workers}")
-    print("=" * 70)
+    print(f"Bắt đầu cập nhật tọa độ HTML cho CafeLand ({len(df)} bản ghi, {max_workers} workers).")
 
     pending_mask = df['html_latitude'].isna() | df['html_longitude'].isna()
     unique_urls = [
@@ -431,7 +417,7 @@ def enrich_cafeland_dataset_coordinates(csv_path='data/raw/01_raw_crawled_cafela
     if limit:
         unique_urls = unique_urls[:limit]
 
-    print(f"[*] Can xu ly {len(unique_urls)} URLs chua co toa do HTML...")
+    print(f"Số URL chưa có tọa độ HTML cần xử lý: {len(unique_urls)}")
     coords_map = {}
     success_count = 0
     fail_count = 0
@@ -461,9 +447,9 @@ def enrich_cafeland_dataset_coordinates(csv_path='data/raw/01_raw_crawled_cafela
 
         elapsed = time.time() - start_time
         processed = min(i + batch_size, len(unique_urls))
-        print(f"[*] Tien do: {processed}/{len(unique_urls)} ({processed/max(len(unique_urls), 1)*100:.1f}%) | "
-              f"Thanh cong (GPS that): {success_count} | Default/404: {fail_count} | "
-              f"Toc do: {processed/max(elapsed, 0.1):.1f} url/s", flush=True)
+        print(f"Tiến độ: {processed}/{len(unique_urls)} ({processed/max(len(unique_urls), 1)*100:.1f}%) | "
+              f"Thành công: {success_count} | Mặc định/404: {fail_count} | "
+              f"Tốc độ: {processed/max(elapsed, 0.1):.1f} url/s", flush=True)
 
         if coords_map:
             matched_mask = df['url'].isin(coords_map.keys())
@@ -476,16 +462,13 @@ def enrich_cafeland_dataset_coordinates(csv_path='data/raw/01_raw_crawled_cafela
         df.to_csv(csv_path, index=False, encoding='utf-8-sig')
 
     total_real = int((df['coord_source'] == 'cafeland_html_iframe').sum())
-    print("\n" + "=" * 70)
-    print(f" HOAN TAT CAP NHAT TOA DO: {total_real}/{len(df)} dong da co toa do HTML thuc te!")
-    print(f" Luu tai: {csv_path}")
-    print("=" * 70)
+    print(f"\nHoàn tất cập nhật tọa độ: {total_real}/{len(df)} dòng có tọa độ HTML -> {csv_path}")
 
     merge_cafeland_to_dataset(cafeland_csv=csv_path)
     return df
 
+# Đọc file CSV CafeLand và Chợ Tốt, giữ các cột chung và ghép vào file dữ liệu thô tổng hợp.
 def merge_cafeland_to_dataset(cafeland_csv='data/raw/01_raw_crawled_cafeland.csv', main_csv='data/raw/01_raw_crawled_fulltext.csv'):
-    """Hợp nhất dữ liệu thô CafeLand và Chợ Tốt vào tập dữ liệu chính mà không làm trùng lặp"""
     raw_dir = os.path.dirname(os.path.abspath(cafeland_csv))
     chotot_csv = os.path.join(raw_dir, '01_raw_crawled_chotot.csv')
     if not os.path.exists(chotot_csv):
@@ -501,9 +484,9 @@ def merge_cafeland_to_dataset(cafeland_csv='data/raw/01_raw_crawled_cafeland.csv
         common_cols = list(set.intersection(*(set(df.columns) for df in dfs)))
         df_merged = pd.concat([df[common_cols] for df in dfs], ignore_index=True)
         df_merged.to_csv(main_csv, index=False, encoding='utf-8-sig')
-        print(f"[OK] Đã hợp nhất lại {main_csv}: Tổng {len(df_merged)} dòng đa nguồn.")
+        print(f"Đã hợp nhất {main_csv}: tổng {len(df_merged)} dòng.")
     else:
-        print("[!] Không tìm thấy dữ liệu để hợp nhất.")
+        print("Không tìm thấy dữ liệu để hợp nhất.")
 
 if __name__ == '__main__':
     num_pages = 280
@@ -516,7 +499,6 @@ if __name__ == '__main__':
             should_merge = True
         elif arg == '--enrich':
             should_enrich = True
-            # Kiểm tra nếu tham số sau là giới hạn số lượng URL
             if idx + 1 < len(sys.argv[1:]) and sys.argv[1:][idx + 1].isdigit():
                 enrich_limit = int(sys.argv[1:][idx + 1])
         elif arg.isdigit() and not should_enrich:
@@ -527,5 +509,5 @@ if __name__ == '__main__':
     else:
         df_res = crawl_cafeland_raw_all(start_page=1, end_page=num_pages, max_workers=6, batch_size=20)
         if should_merge:
-            print("\n[*] Đang hợp nhất vào tập dữ liệu thô chính...")
+            print("\nĐang hợp nhất vào tập dữ liệu thô chính...")
             merge_cafeland_to_dataset()

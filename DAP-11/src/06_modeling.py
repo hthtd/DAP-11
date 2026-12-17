@@ -1,10 +1,4 @@
-"""
-Module 06: Kiểm tra Đa cộng tuyến (VIF), Huấn luyện & So sánh 4 Mô hình, Spatial CV & TreeSHAP
-1. Ridge Regression (Tuyến tính Log-Log + Scikit-Learn Pipeline + Lọc VIF < 10)
-2. LightGBM A (Baseline: Thuộc tính cơ bản + Quận/Huyện)
-3. XGBoost Spatial (Họ Boosting đối chứng với đặc trưng không gian)
-4. LightGBM B (Đề xuất: Quận/Huyện + Uber H3 Grid + 81 POI + Mặt tiền/Hẻm)
-"""
+# 06_modeling.py - Kiểm tra VIF, huấn luyện và đánh giá 4 mô hình dự đoán giá BĐS, Spatial CV và TreeSHAP.
 
 import os
 import sys
@@ -28,8 +22,8 @@ plt.rcParams['font.sans-serif'] = ['DejaVu Sans', 'Arial', 'Segoe UI']
 plt.rcParams['axes.unicode_minus'] = False
 
 
+# Tính hệ số phóng đại phương sai VIF bằng cách hồi quy tuyến tính từng biến số theo các biến còn lại.
 def compute_vif(df_num):
-    """Tính hệ số phóng đại phương sai VIF = 1 / (1 - R2) cho từng biến số."""
     X = df_num.dropna().astype(float)
     vif = {}
     for col in X.columns:
@@ -39,6 +33,7 @@ def compute_vif(df_num):
     return vif
 
 
+# Tính các chỉ số đánh giá MAE, RMSE, R2 và MAPE (%) giữa giá trị thực tế và dự đoán.
 def eval_metrics(y_true, y_pred):
     return {
         'mae': float(mean_absolute_error(y_true, y_pred)),
@@ -48,6 +43,7 @@ def eval_metrics(y_true, y_pred):
     }
 
 
+# Tách Train/Test, tính VIF, huấn luyện Ridge/LightGBM A/XGBoost/LightGBM B, chạy 5-fold Spatial CV, lưu model và vẽ biểu đồ.
 def train_and_evaluate_models():
     df = pd.read_csv('data/processed/03_spatial_featured_real_estate.csv', low_memory=False)
     os.makedirs('models', exist_ok=True)
@@ -56,9 +52,8 @@ def train_and_evaluate_models():
     is_train = df['split_group'].astype(str).str.startswith('Train')
     train_df = df[is_train].copy().reset_index(drop=True)
     test_df = df[~is_train].copy().reset_index(drop=True)
-    print(f"[*] Huấn luyện 4 mô hình | Train: {len(train_df):,} | Test: {len(test_df):,}")
+    print(f"Huấn luyện 4 mô hình (Train: {len(train_df):,} | Test: {len(test_df):,}).")
 
-    # 1. Kiểm tra đa cộng tuyến (VIF) trên tập Train
     poi_cols = [
         'dist_cbd_km', 'dist_nearest_metro_km', 'dist_nearest_hospital_km',
         'dist_nearest_university_km', 'dist_nearest_shopping_km',
@@ -66,11 +61,10 @@ def train_and_evaluate_models():
     ]
     vif_cols = ['area', 'rooms', 'toilets', 'floors'] + poi_cols
     vif_scores = compute_vif(train_df[vif_cols])
-    print("--- Kiểm tra VIF ---")
+    print("Kiểm tra đa cộng tuyến (VIF):")
     for k, v in sorted(vif_scores.items(), key=lambda x: x[1], reverse=True):
         print(f"    {k:<28s}: VIF = {v:6.2f}")
 
-    # 2. Khai báo đặc trưng & đồng bộ CategoricalDtype từ tập Train
     features_a = ['area', 'rooms', 'toilets', 'floors', 'property_type', 'legal_status', 'district']
     features_b = features_a + ['is_frontage', 'is_car_alley', 'h3_index'] + poi_cols + ['latitude', 'longitude']
     cat_cols = ['property_type', 'legal_status', 'district', 'h3_index']
@@ -87,7 +81,6 @@ def train_and_evaluate_models():
     y_test = test_df['price_billion'].values
     y_train_log = np.log1p(y_train)
 
-    # 3. Model 1: Ridge Regression (Log-Log + lọc biến VIF < 10 + Sklearn Pipeline)
     low_vif_poi = [c for c in poi_cols if vif_scores[c] < 10.0]
     ridge_num = ['log_area', 'rooms', 'toilets', 'floors', 'is_frontage', 'is_car_alley'] + low_vif_poi
     ridge_cat = ['property_type', 'legal_status', 'district']
@@ -116,7 +109,6 @@ def train_and_evaluate_models():
     m_ridge = eval_metrics(y_test, pred_ridge_test)
     m_ridge['train_r2'] = float(r2_score(y_train, pred_ridge_train))
 
-    # 4. Model A: LightGBM Baseline (Quận/Huyện)
     model_a = lgb.LGBMRegressor(
         n_estimators=350, learning_rate=0.04, num_leaves=31, min_child_samples=20,
         subsample=0.8, colsample_bytree=0.8, reg_alpha=0.5, reg_lambda=1.0, random_state=42, verbose=-1
@@ -127,7 +119,6 @@ def train_and_evaluate_models():
     m_a = eval_metrics(y_test, pred_a_test)
     m_a['train_r2'] = float(r2_score(y_train, pred_a_train))
 
-    # 5. Model 3: XGBoost Spatial
     X_tr_b = train_df[features_b]
     X_te_b = test_df[features_b]
     model_xgb = xgb.XGBRegressor(
@@ -141,7 +132,6 @@ def train_and_evaluate_models():
     m_xgb = eval_metrics(y_test, pred_xgb_test)
     m_xgb['train_r2'] = float(r2_score(y_train, pred_xgb_train))
 
-    # 6. Model B: LightGBM Spatial (Proposed)
     lgb_b_params = {
         'n_estimators': 450,
         'learning_rate': 0.03,
@@ -163,7 +153,6 @@ def train_and_evaluate_models():
     m_b = eval_metrics(y_test, y_pred_b)
     m_b['train_r2'] = float(r2_score(y_train, pred_b_train))
 
-    # 7. Kiểm định chéo không gian 5-Fold Spatial CV theo đúng cột spatial_fold
     cv_maes, cv_rmses, cv_r2s = [], [], []
     for fid in sorted(train_df['spatial_fold'].unique()):
         va = (train_df['spatial_fold'] == fid).values
@@ -173,7 +162,6 @@ def train_and_evaluate_models():
         cv_rmses.append(np.sqrt(mean_squared_error(y_train[va], vp)))
         cv_r2s.append(r2_score(y_train[va], vp))
 
-    # 8. Lưu mô hình & metadata
     joblib.dump(model_ridge, 'models/model_ridge_linear.pkl')
     joblib.dump(model_a, 'models/model_a_baseline.pkl')
     joblib.dump(model_xgb, 'models/model_xgboost_spatial.pkl')
@@ -202,7 +190,6 @@ def train_and_evaluate_models():
             'vif_scores': vif_scores,
         }, f, ensure_ascii=False, indent=2)
 
-    # 9. Biểu đồ 9: So sánh 4 mô hình & Thực tế vs Dự đoán
     fig, axes = plt.subplots(1, 2, figsize=(16, 6.5))
     names = ['Ridge\n(Tuyến tính)', 'LightGBM A\n(Quận/Huyện)', 'XGBoost\n(Spatial)', 'LightGBM B\n(H3 + 81 POI)']
     maes = [m_ridge['mae'], m_a['mae'], m_xgb['mae'], m_b['mae']]
@@ -224,7 +211,6 @@ def train_and_evaluate_models():
     fig.savefig('reports/figures/09_model_error_comparison.png', dpi=300, bbox_inches='tight')
     plt.close(fig)
 
-    # 10. Biểu đồ 10: Giải thích bằng TreeSHAP
     sample_shap = X_te_b.sample(min(300, len(X_te_b)), random_state=42)
     explainer = shap.TreeExplainer(model_b)
     joblib.dump(explainer, 'models/shap_explainer.pkl')
@@ -235,7 +221,7 @@ def train_and_evaluate_models():
     plt.savefig('reports/figures/10_shap_summary_plot.png', dpi=300, bbox_inches='tight')
     plt.close()
 
-    print("\n[*] TỔNG KẾT 4 MÔ HÌNH (TEST):")
+    print("\nTổng kết 4 mô hình (tập Test):")
     for label, m in [('Ridge (Tuyến tính)', m_ridge), ('LightGBM A (Quận)', m_a), ('XGBoost (Spatial)', m_xgb), ('LightGBM B (H3+POI)', m_b)]:
         print(f"    - {label:<20s}: MAE={m['mae']:.3f} | RMSE={m['rmse']:.3f} | R2={m['r2']:.4f} | MAPE={m['mape']:.1f}% | Train R2={m['train_r2']:.4f}")
     print(f"    - 5-Fold Spatial CV  : MAE={np.mean(cv_maes):.3f} ± {np.std(cv_maes):.3f} | R2={np.mean(cv_r2s):.4f} ± {np.std(cv_r2s):.4f}")

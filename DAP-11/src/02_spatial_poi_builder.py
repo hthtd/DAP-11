@@ -1,13 +1,4 @@
-"""
-Module 02_spatial_poi_builder: Xây dựng cơ sở dữ liệu POI (Points of Interest) độ chính xác cao tại TP.HCM
-Toàn bộ tọa độ đã được hiệu chỉnh chính xác theo hệ tọa độ WGS84, định vị chuẩn xác trên OpenStreetMap & Google Maps:
-1. Trung tâm Hành chính & Tài chính (CBD, Landmark, Sân bay, Bến xe)
-2. Toàn bộ 14 Ga Metro Tuyến số 1 (Bến Thành - Suối Tiên) theo tọa độ thực địa
-3. Trung tâm Thương mại & Phức hợp mua sắm lớn
-4. Hệ thống Bệnh viện tuyến đầu & Quốc tế
-5. Trường Đại học & Làng Đại học Quốc gia
-6. Công viên trung tâm & Điểm nhấn cảnh quan đô thị
-"""
+# 02_spatial_poi_builder.py - Tạo file GeoJSON chứa 81 điểm tiện ích (POI) tại TP.HCM.
 
 import json
 import os
@@ -22,9 +13,6 @@ if os.getcwd() != BASE_DIR:
 sys.stdout.reconfigure(encoding='utf-8')
 
 POIS = [
-    # -------------------------------------------------------------
-    # 1. TRUNG TÂM HÀNH CHÍNH, TÀI CHÍNH & ĐIỂM NGHẼN HẠ TẦNG
-    # -------------------------------------------------------------
     {"name": "CBD Quận 1 (Chợ Bến Thành / Nguyễn Huệ)", "type": "CBD", "lat": 10.77250, "lon": 106.69800},
     {"name": "KĐT Mới Thủ Thiêm (Trung tâm Tài chính mới)", "type": "CBD", "lat": 10.77350, "lon": 106.71800},
     {"name": "Landmark 81 & Tân Cảng", "type": "CBD", "lat": 10.79500, "lon": 106.72180},
@@ -34,10 +22,6 @@ POIS = [
     {"name": "Bến xe Miền Tây (Bình Tân)", "type": "Transit", "lat": 10.74100, "lon": 106.61850},
     {"name": "Bến xe Miền Đông Cũ (Bình Thạnh)", "type": "Transit", "lat": 10.81420, "lon": 106.70950},
     
-    # -------------------------------------------------------------
-    # 2. TOÀN BỘ 14 GA METRO TUYẾN SỐ 1 (BẾN THÀNH - SUỐI TIÊN)
-    # Tọa độ thực địa chuẩn xác từng nhà ga
-    # -------------------------------------------------------------
     {"name": "Ga Metro 01: Bến Thành", "type": "Metro", "lat": 10.77083, "lon": 106.69778},
     {"name": "Ga Metro 02: Nhà Hát Thành Phố", "type": "Metro", "lat": 10.77528, "lon": 106.70194},
     {"name": "Ga Metro 03: Ba Son", "type": "Metro", "lat": 10.78194, "lon": 106.70833},
@@ -53,9 +37,6 @@ POIS = [
     {"name": "Ga Metro 13: Đại Học Quốc Gia", "type": "Metro", "lat": 10.86629, "lon": 106.80121},
     {"name": "Ga Metro 14: Bến Xe Miền Đông Mới", "type": "Metro", "lat": 10.87944, "lon": 106.81389},
 
-    # -------------------------------------------------------------
-    # 3. TRUNG TÂM THƯƠNG MẠI & PHỨC HỢP MUA SẮM (SHOPPING MALLS)
-    # -------------------------------------------------------------
     {"name": "Vincom Center Đồng Khởi (Q1)", "type": "Shopping", "lat": 10.77800, "lon": 106.70180},
     {"name": "Takashimaya / Saigon Centre (Q1)", "type": "Shopping", "lat": 10.77360, "lon": 106.70080},
     {"name": "Crescent Mall Phú Mỹ Hưng (Q7)", "type": "Shopping", "lat": 10.72900, "lon": 106.72150},
@@ -70,9 +51,6 @@ POIS = [
     {"name": "Emart Phan Văn Trị (Gò Vấp)", "type": "Shopping", "lat": 10.82720, "lon": 106.68900},
     {"name": "Emart Sala Đại Quang Minh (Thủ Thiêm)", "type": "Shopping", "lat": 10.76800, "lon": 106.72200},
 
-    # -------------------------------------------------------------
-    # 4. HỆ THỐNG BỆNH VIỆN TUYẾN ĐẦU & QUỐC TẾ
-    # -------------------------------------------------------------
     {"name": "Bệnh viện Chợ Rẫy (Q5)", "type": "Hospital", "lat": 10.75722, "lon": 106.65980},
     {"name": "Bệnh viện Đại học Y Dược (Q5)", "type": "Hospital", "lat": 10.75540, "lon": 106.66220},
     {"name": "Bệnh viện Từ Dũ (Q1)", "type": "Hospital", "lat": 10.76750, "lon": 106.68740},
@@ -92,9 +70,6 @@ POIS = [
     {"name": "Bệnh viện Đa khoa Quốc tế Vinmec Central Park", "type": "Hospital", "lat": 10.79380, "lon": 106.72150},
     {"name": "Bệnh viện Quốc tế City (Bình Tân)", "type": "Hospital", "lat": 10.74310, "lon": 106.61350},
 
-    # -------------------------------------------------------------
-    # 5. TRƯỜNG ĐẠI HỌC & TRUNG TÂM GIÁO DỤC TRỌNG ĐIỂM
-    # -------------------------------------------------------------
     {"name": "ĐHQG TP.HCM - Làng Đại học (Thủ Đức)", "type": "University", "lat": 10.87000, "lon": 106.80300},
     {"name": "ĐH Bách Khoa TP.HCM (CS1 Q10)", "type": "University", "lat": 10.77250, "lon": 106.65980},
     {"name": "ĐH Bách Khoa TP.HCM (CS2 Dĩ An)", "type": "University", "lat": 10.88000, "lon": 106.80550},
@@ -115,9 +90,6 @@ POIS = [
     {"name": "ĐH Sài Gòn (Q5)", "type": "University", "lat": 10.75950, "lon": 106.68150},
     {"name": "ĐH Văn Lang (CS3 Gò Vấp)", "type": "University", "lat": 10.83050, "lon": 106.69800},
 
-    # -------------------------------------------------------------
-    # 6. CÔNG VIÊN & KHÔNG GIAN CÔNG CỘNG XANH (PARKS & LANDMARKS)
-    # -------------------------------------------------------------
     {"name": "Công viên Tao Đàn (Q1)", "type": "Park", "lat": 10.77450, "lon": 106.69300},
     {"name": "Thảo Cầm Viên Sài Gòn (Q1)", "type": "Park", "lat": 10.78750, "lon": 106.70500},
     {"name": "Công viên Vinhomes Central Park (Bình Thạnh)", "type": "Park", "lat": 10.79300, "lon": 106.72300},
@@ -129,6 +101,7 @@ POIS = [
     {"name": "Khu Du Lịch Văn Hóa Suối Tiên (TP Thủ Đức)", "type": "Park", "lat": 10.86550, "lon": 106.80200}
 ]
 
+# Chuyển danh sách POIS thành GeoDataFrame chuẩn EPSG:4326 rồi lưu ra file GeoJSON.
 def generate_poi_geojson():
     os.makedirs('data/spatial_poi', exist_ok=True)
     
@@ -137,8 +110,8 @@ def generate_poi_geojson():
     
     geojson_path = 'data/spatial_poi/hcm_pois.geojson'
     gdf.to_file(geojson_path, driver='GeoJSON')
-    print(f"Cap nhat thanh cong {len(gdf)} diem tien ich khong gian (POI) chuan xac vao: {geojson_path}")
-    print("Danh sach phan loai:")
+    print(f"Đã lưu {len(gdf)} điểm tiện ích (POI) vào {geojson_path}.")
+    print("Phân loại:")
     print(gdf['type'].value_counts().to_string())
     return gdf
 

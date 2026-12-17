@@ -1,12 +1,4 @@
-"""
-Script Chạy Toàn Bộ Pipeline Dự Án (End-to-End Master Pipeline)
-Hỗ trợ chạy toàn bộ hoặc từng bước (--step, --from-step, --dry-run, --cafeland-only):
-1. Khởi tạo 81 điểm tiện ích đô thị GeoJSON (src/02_spatial_poi_builder.py)
-2. Tiền xử lý, lọc ngoại lai & chia tập dữ liệu (src/03_preprocessing.py)
-3. Tích hợp đặc trưng không gian Uber H3 Grid & 81 POI (src/04_spatial_features.py)
-4. Xuất hệ thống 8 biểu đồ phân tích EDA 300 DPI (src/05_eda_visualization.py)
-5. Kiểm tra VIF, huấn luyện 4 mô hình (Ridge, LGBM-A, XGBoost, LGBM-B), Spatial CV & SHAP (src/06_modeling.py)
-"""
+# run_pipeline.py - Chạy toàn bộ hoặc từng bước của pipeline dự án DAP-11.
 
 import os
 import sys
@@ -14,7 +6,6 @@ import time
 import argparse
 import subprocess
 
-# Tự động chuyển working directory về thư mục gốc DAP-11
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.chdir(BASE_DIR)
 
@@ -29,11 +20,10 @@ STEPS = [
 ]
 
 
+# Chạy tuần tự các bước pipeline được lọc theo step/from_step qua subprocess, dừng ngay nếu có bước lỗi.
 def run_pipeline(step=None, from_step=1, dry_run=False, cafeland_only=False):
     start_total = time.time()
-    print("=" * 70)
-    print("BAT DAU CHAY PIPELINE DU AN CAFELAND PROPTECH AI")
-    print("=" * 70)
+    print("Bắt đầu chạy pipeline dự án DAP-11.")
 
     selected = [s for s in STEPS if (s[0] == step if step is not None else s[0] >= from_step)]
 
@@ -42,26 +32,23 @@ def run_pipeline(step=None, from_step=1, dry_run=False, cafeland_only=False):
         if idx == 2 and cafeland_only:
             cmd.append("--cafeland-only")
 
-        print(f"\n[{idx}/{len(STEPS)}] >>> {title} ({' '.join(cmd[1:])})")
+        print(f"\n[{idx}/{len(STEPS)}] {title} ({' '.join(cmd[1:])})")
         if dry_run:
-            print("    [DRY-RUN] Bo qua thuc thi.")
+            print("  [DRY-RUN] Bỏ qua thực thi.")
             continue
 
         t0 = time.time()
         result = subprocess.run(cmd, capture_output=False)
         if result.returncode != 0:
-            print(f"LOI tai {script} (Ma loi: {result.returncode})! Dung pipeline.")
+            print(f"Lỗi tại {script} (mã lỗi: {result.returncode}). Dừng pipeline.")
             sys.exit(1)
-        print(f"Hoan thanh trong {time.time() - t0:.2f} giay.")
+        print(f"Hoàn thành trong {time.time() - t0:.2f} giây.")
 
-    print("\n" + "=" * 70)
     if dry_run:
-        print("DRY-RUN HOAN TAT (khong co file nao bi thay doi).")
+        print("\nDry-run hoàn tất (không có file nào bị thay đổi).")
     else:
-        print(f"PIPELINE DA HOAN TAT THANH CONG TRONG {time.time() - start_total:.2f} GIAY!")
-        print("De khoi chay ung dung Demo Web, hay chay lenh:")
-        print("   streamlit run app.py")
-    print("=" * 70)
+        print(f"\nHoàn tất pipeline trong {time.time() - start_total:.2f} giây.")
+        print("Khởi chạy ứng dụng web bằng lệnh: streamlit run app.py")
 
 
 if __name__ == '__main__':

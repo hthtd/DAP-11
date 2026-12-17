@@ -1,8 +1,4 @@
-"""
-Module 01: Thu Thập Dữ Liệu Bất Động Sản Thực Tế Tại TP. Hồ Chí Minh
-Nguồn dữ liệu: Cổng thông tin BĐS Nhà Tốt / Chợ Tốt Real Estate Gateway API
-Quy mô mục tiêu: >= 5.000 dòng dữ liệu BĐS với đầy đủ tọa độ, giá bán, diện tích, pháp lý, thời gian đăng.
-"""
+# 01_chotot_crawler.py - Thu thập dữ liệu tin bán BĐS TP.HCM từ API Chợ Tốt / Nhà Tốt.
 
 import os
 import sys
@@ -11,7 +7,6 @@ import requests
 import pandas as pd
 from datetime import datetime
 
-# Đảm bảo UTF-8 cho stdout
 sys.stdout.reconfigure(encoding='utf-8')
 
 HEADERS = {
@@ -38,27 +33,26 @@ PRICE_TIERS = [
 
 BASE_URL = 'https://gateway.chotot.com/v1/public/ad-listing'
 
+# Gọi API theo từng danh mục, khoảng giá và phân trang; lọc trùng list_id, giữ tin >= 300 triệu rồi xuất CSV.
 def fetch_real_estate_data(target_count=8000):
     os.makedirs('data/raw', exist_ok=True)
     
     all_ads = []
     seen_ids = set()
     
-    print("=" * 60)
-    print(f"[*] Bắt đầu cào dữ liệu MUA BÁN BĐS thực tế tại TP.HCM (Mục tiêu: >= {target_count} tin)")
-    print("=" * 60)
+    print(f"Bắt đầu thu thập tin bán BĐS TP.HCM từ Chợ Tốt (mục tiêu: >= {target_count} tin).")
     
     for cg_id, cg_name in CATEGORIES:
-        print(f"\n[+] Đang cào danh mục {cg_id} ({cg_name})...")
+        print(f"\nDanh mục {cg_id}: {cg_name}")
         cat_count = 0
         
         for price_range, price_label in PRICE_TIERS:
-            for page in range(25): # Mỗi phân khúc giá lấy tối đa 25 trang * 50 = 1250 tin
+            for page in range(25):
                 offset = page * 50
                 params = {
-                    'region_v2': 13000, # TP. Hồ Chí Minh
+                    'region_v2': 13000,
                     'cg': cg_id,
-                    'type': 's',       # Tin bán (Sale)
+                    'type': 's',
                     'price': price_range,
                     'limit': 50,
                     'o': offset
@@ -79,7 +73,6 @@ def fetch_real_estate_data(target_count=8000):
                         list_id = ad.get('list_id')
                         price_val = ad.get('price')
                         if list_id and price_val and list_id not in seen_ids:
-                            # Đảm bảo tin bán có giá >= 300 triệu
                             if price_val >= 300_000_000:
                                 seen_ids.add(list_id)
                                 
@@ -104,7 +97,7 @@ def fetch_real_estate_data(target_count=8000):
                                     'longitude': ad.get('longitude'),
                                     'street_name': ad.get('street_name', ''),
                                     'ward_name': ad.get('ward_name', ''),
-                                    'area_name': ad.get('area_name', ''), # Quận/Huyện
+                                    'area_name': ad.get('area_name', ''),
                                     'region_name': ad.get('region_name', 'Tp Hồ Chí Minh'),
                                     'list_time': ad.get('list_time'),
                                     'orig_list_time': ad.get('orig_list_time'),
@@ -115,7 +108,7 @@ def fetch_real_estate_data(target_count=8000):
                                 new_in_page += 1
                                 cat_count += 1
                     
-                    time.sleep(0.15) # Giãn cách nhẹ
+                    time.sleep(0.15)
                     
                     if len(ads) < 50:
                         break
@@ -123,31 +116,27 @@ def fetch_real_estate_data(target_count=8000):
                     time.sleep(0.5)
                     break
             
-            print(f"    -> Phân khúc {price_label}: Đã lấy | Tổng tích lũy: {len(all_ads)}")
+            print(f"  Phân khúc {price_label}: tổng tích lũy {len(all_ads)}")
             if len(all_ads) >= target_count:
                 break
                 
-        print(f"    ==> Hoàn thành danh mục {cg_name}: {cat_count} tin bán hợp lệ.")
+        print(f"  Hoàn thành danh mục {cg_name}: {cat_count} tin hợp lệ.")
         if len(all_ads) >= target_count:
             break
 
     df = pd.DataFrame(all_ads)
-    print("\n" + "=" * 60)
-    print(f"[*] Thu thập hoàn tất! Tổng số bản ghi thực tế: {len(df)}")
-    print("=" * 60)
+    print(f"\nThu thập hoàn tất. Tổng số bản ghi: {len(df)}")
     
-    # Lưu định dạng CSV
     csv_path = 'data/raw/raw_real_estate_hcm.csv'
     csv_fulltext_path = 'data/raw/01_raw_crawled_fulltext.csv'
     
-    # Khử newline trong các trường text để tránh vỡ định dạng CSV
     for col in df.select_dtypes(include='object').columns:
         df[col] = df[col].astype(str).str.replace('\r', ' ', regex=False).str.replace('\n', ' ', regex=False).str.strip()
         
     df.to_csv(csv_path, index=False, encoding='utf-8-sig')
     df.to_csv(csv_fulltext_path, index=False, encoding='utf-8-sig')
-    print(f"[OK] Đã lưu file CSV: {csv_path} ({os.path.getsize(csv_path)/1024/1024:.2f} MB)")
-    print(f"[OK] Đã lưu file CSV: {csv_fulltext_path}")
+    print(f"Đã lưu: {csv_path} ({os.path.getsize(csv_path)/1024/1024:.2f} MB)")
+    print(f"Đã lưu: {csv_fulltext_path}")
     
     return df
 
